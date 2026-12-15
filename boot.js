@@ -290,7 +290,7 @@ function arrancar(conn, nombreHoja) {
     await D.borrarCache(); location.reload();
   });
   window.__cx = D;
-  const s = document.createElement('script'); s.src = 'app.js?v=0aee5c79'; document.body.append(s);
+  const s = document.createElement('script'); s.src = 'app.js?v=28bc41e6'; document.body.append(s);
   D.iniciar();
 }
 

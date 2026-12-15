@@ -1151,11 +1151,11 @@ async function cerrarDia(){
   $$('#clTbl tr[data-key]').forEach(tr=>{
     if(err)return;const k=tr.dataset.key,i=tr.querySelector('input'),nm=tr.cells[0].textContent;
     if(i.value.trim()===''){err='Escribe lo que cuentas en '+nm+' (si no hay nada, 0).';return;}
-    const v=r2(num(i.value));if(!(v>=0)){err='"'+nm+'" no puede ser negativo.';return;}
+    const v=r2(num(i.value));if(!isFinite(v)){err='"'+nm+'": escribe un número (puede ser negativo).';return;}
     if(k.startsWith('g:'))gr[k.slice(2)]=v;else cu.push({k:k.slice(2),v:v});
   });
   if(err){msg('clMsg',err,'err');return;}
-  if(btn.dataset.sure!=='1'){btn.dataset.sure='1';btn.textContent='¿Cerrar el '+showDate(f)+'? Confirma';setTimeout(()=>{if(btn.isConnected){btn.dataset.sure='';btn.textContent='Cerrar día';}},5000);msg('clMsg','Al cerrar, las facturas hasta el '+showDate(f)+' quedan bloqueadas. Toca otra vez para confirmar.','');return;}
+  if(btn.dataset.sure!=='1'){btn.dataset.sure='1';btn.textContent='¿Cerrar el '+showDate(f)+'? Confirma';setTimeout(()=>{if(btn.isConnected){btn.dataset.sure='';btn.textContent='Cerrar día';}},5000);const negs=Object.keys(gr).filter(k=>gr[k]<0).concat(cu.filter(x=>x.v<0).map(x=>x.k));msg('clMsg','Al cerrar, las facturas hasta el '+showDate(f)+' quedan bloqueadas.'+(negs.length?' Ojo: cierras con valores en negativo ('+negs.join(', ')+') y mañana arrancas así.':'')+' Toca otra vez para confirmar.','');return;}
   btn.dataset.sure='';btn.textContent='Cerrar día';
   const doc={fecha:f,cerradoEn:new Date().toISOString(),esperado:{gramos:E.gramos,cuentas:E.cuentas},contado:{gramos:gr,cuentas:cu},dia:diaResumen(f),nota:$('#clNota').value.trim()};
   btn.disabled=true;
