@@ -1,7 +1,12 @@
 // Arranque de la versión independiente: la base de datos es tu hoja de Google (a través de un script de Apps Script).
 // Expone a la app (app.js) la misma interfaz que usa dentro de Claude: claude.use('db') y claude.use('downloads').
 const $ = s => document.querySelector(s);
-const KEY = 'facturero_conn';
+// Cada app (cada carpeta de GitHub Pages) guarda su conexión por separado: dos joyerías en la misma cuenta de GitHub
+// comparten el dominio del navegador, y sin esto compartirían también la hoja a la que están conectadas.
+const NS = location.pathname.replace(/[^\/]*$/, '') || '/';
+const KEY = 'facturero_conn@' + NS;            // conexión de ESTA app
+const KEY_VIEJA = 'facturero_conn';            // versión anterior: una sola conexión para todas las apps del dominio
+const KEY_NO = 'facturero_vieja_no@' + NS;     // esta app ya dijo "no es mía" a la conexión vieja
 const URL_RE = /^https:\/\/script\.google\.com\/(a\/macros\/[^\/\s]+\/|macros\/)s\/[^\/\s]+\/exec$/;
 const POLL_MS = 20000;
 
@@ -12,6 +17,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 const loadConn = () => { try { const c = JSON.parse(localStorage.getItem(KEY) || 'null'); return c && URL_RE.test(c.url) && c.token ? c : null; } catch (e) { return null; } };
+const leerVieja = () => { try { const c = JSON.parse(localStorage.getItem(KEY_VIEJA) || 'null'); return c && URL_RE.test(c.url) && c.token ? c : null; } catch (e) { return null; } };
 const saveConn = c => { try { localStorage.setItem(KEY, JSON.stringify(c)); } catch (e) { /* nada */ } };
 
 // ---------- Llamadas al script ----------
@@ -25,7 +31,7 @@ async function rpc(conn, payload, ms) {
     if (!r.ok && !txt) throw new ErrRed('Google respondió con el error ' + r.status + '.');
   } catch (e) {
     if (e instanceof ErrRed) throw e;
-    throw new ErrRed(e && e.name === 'AbortError' ? 'Google tardó demasiado en responder.' : 'Sin conexión con Google. Revisa tu internet.');
+    throw new ErrRed(e && e.name === 'AbortError' ? 'Google tardó demasiado en responder.' : navigator.onLine === false ? 'Sin conexión con Google. Revisa tu internet.' : 'La app no logró comunicarse con el script de Google (tu internet puede estar bien). Casi siempre es porque la implementación no tiene «Quién tiene acceso: Cualquier persona», o la URL no es la /exec completa. Abre esa URL en otra pestaña: debe mostrar un texto que dice "Facturero conectado".');
   } finally { clearTimeout(tm); }
   let j;
   try { j = JSON.parse(txt); } catch (e) {
@@ -290,8 +296,22 @@ function arrancar(conn, nombreHoja) {
     await D.borrarCache(); location.reload();
   });
   window.__cx = D;
-  const s = document.createElement('script'); s.src = 'app.js?v=28bc41e6'; document.body.append(s);
+  const s = document.createElement('script'); s.src = 'app.js?v=c0ca70f1'; document.body.append(s);
   D.iniciar();
+}
+
+// Antes la conexión se guardaba sin distinguir la app. Si quedó una, se pregunta una vez si es la de esta joyería.
+async function ofrecerVieja(v) {
+  const caja = document.createElement('div'); caja.style.cssText = 'display:flex;flex-direction:column;gap:8px;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--accent-soft)';
+  const t = document.createElement('p'); t.textContent = 'Buscando la conexión que quedó guardada de antes…'; caja.append(t);
+  form.querySelector('p').insertAdjacentElement('afterend', caja);
+  let nombre = ''; try { const j = await rpc(v, {action: 'ping'}, 20000); nombre = j.hoja || ''; } catch (e) { /* sin red: se pregunta igual */ }
+  t.textContent = 'En este navegador quedó guardada una conexión de antes' + (nombre ? ' a la hoja "' + nombre + '"' : '') + '. ¿Es la de esta joyería? Si esta app es de otra joyería, elige "No" y conecta la hoja de esta.';
+  const si = document.createElement('button'); si.type = 'button'; si.className = 'btn pri'; si.style.setProperty('--tc', 'var(--accent)'); si.textContent = 'Sí, es la de esta joyería';
+  const no = document.createElement('button'); no.type = 'button'; no.className = 'btn'; no.textContent = 'No, esta es otra joyería';
+  si.addEventListener('click', () => { try { localStorage.removeItem(KEY_VIEJA); } catch (e) { /* nada */ } caja.remove(); conectar(v.url, v.token, true); });
+  no.addEventListener('click', () => { try { localStorage.setItem(KEY_NO, '1'); } catch (e) { /* nada */ } caja.remove(); $('#cxUrl').focus(); });
+  caja.append(si, no);
 }
 
 async function conectar(url, token, auto) {
@@ -326,6 +346,9 @@ function main() {
   }
   const c = loadConn();
   if (c) { showLogin(true); conectar(c.url, c.token, true); return; }
-  showLogin(true); $('#cxUrl').focus();
+  showLogin(true);
+  const v = leerVieja(); let no = false; try { no = localStorage.getItem(KEY_NO) === '1'; } catch (e) { /* nada */ }
+  if (v && !no) { ofrecerVieja(v); return; }
+  $('#cxUrl').focus();
 }
 main();
