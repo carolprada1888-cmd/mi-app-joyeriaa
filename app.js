@@ -6,7 +6,8 @@ const TIPOS={
   compra:{label:'Compra',pref:'C',titulo:'FACTURA DE COMPRA',party:'Proveedor o vendedor',vacio:'Particular'},
   pasamano:{label:'Pasamano',pref:'P',titulo:'PASAMANO',party:'Joyería',vacio:'—'}
 };
-const CLASES=['Producto','Material','Chatarra'];
+(function(){try{const st=document.createElement('style');st.textContent='.lines[data-tipo="compra"] .ln.svc .c-oro,.lines[data-tipo="compra"] .ln.svc .c-cant,.lines[data-tipo="compra"] .ln.svc .c-gramos,.lines[data-tipo="compra"] .ln.svc .c-precio{display:none}.lines[data-tipo="compra"] .ln.svc .c-detalle{grid-column:2 / span 4}.lines[data-tipo="compra"] .ln.svc .c-clase{grid-column:6 / span 2}.lines[data-tipo="compra"] .ln.svc .c-total{grid-column:8}.lines[data-tipo="compra"] .ln.svc .xbtn{grid-column:9}';document.head.appendChild(st);}catch(e){}})();
+const CLASES=['Producto','Material','Chatarra','Joya'];const CLASE_TXT={Joya:'Joya (solo dinero)'};
 const DEF_FORMAS=['Efectivo','Transferencia','Nequi','Daviplata','Tarjeta'];
 const DEF_SERV=['Tejida de manilla','Reparación','Soldadura','Limpieza y pulida','Grabado','Otro'];
 const isEfectivo=f=>/^efectivo$/i.test(String(f||'').trim());
@@ -76,10 +77,11 @@ function calc(d){
   (d.lineas||[]).forEach(l=>{
     const cant=l.cant===''||l.cant==null?1:(num(l.cant)||1);
     // Solo el formulario trae gmodo: allí lo escrito puede ser "gramos de cada pieza". Las facturas guardadas ya traen el total de la línea.
-    const pp=d.gmodo==='pieza'&&cant>1,g0=num(l.gramos),g=pp?r2(g0*cant):g0,gxp=pp?g0:(num(l.gxp)||0);
+    const cl=d.tipo==='compra'?(l.clase||'Producto'):'Producto';
+    // Joya (solo dinero): no lleva gramos ni oro; solo descripción y lo que se pagó. No toca existencias.
+    const pp=d.gmodo==='pieza'&&cant>1,g0=cl==='Joya'?0:num(l.gramos),g=pp?r2(g0*cant):g0,gxp=pp?g0:(num(l.gxp)||0);
     let precio=money(l.precio),pm=l.pm||(d.modo==='gramo'?'g':'u');
     if(d.tipo==='venta'&&money(l.precioG)>0){precio=money(l.precioG);pm='g';}
-    const cl=d.tipo==='compra'?(l.clase||'Producto'):'Producto';
     let total=0;
     if(d.tipo!=='pasamano'){
       const mt=l.total===undefined||l.total===''||l.total==null?0:money(l.total);
@@ -120,6 +122,7 @@ function ticketInner(d,cfg,o){
   if(!c.lineas.length)h+='<div class="ctr sm">Agrega productos para verlos aquí</div>';
   c.lineas.forEach(l=>{
     if(d.tipo==='venta'&&isServ(l)){h+='<div class="it"><div class="r1">Servicio: '+esc(l.detalle||'—')+'</div><div class="r2"><span></span><span><b>'+fM(l.total)+'</b></span></div></div>';return;}
+    if(d.tipo==='compra'&&l.clase==='Joya'){h+='<div class="it"><div class="r1">'+(l.codigo?'['+esc(l.codigo)+'] ':'')+esc(l.detalle||'Sin detalle')+'</div><div class="r2"><span>Joya</span><span><b>'+fM(l.total)+'</b></span></div></div>';return;}
     const bits=[];
     if(d.tipo==='compra')bits.push(l.clase);
     if(l.oro&&d.tipo!=='venta')bits.push(l.oro);
@@ -147,7 +150,7 @@ function ticketInner(d,cfg,o){
   split('Material',c.mat,c.matN,c.matI);
   split('Chatarra',c.cha,c.chaN,c.chaI);
   rows.forEach(r=>{h+='<div class="kv"><span>'+r[0]+'</span><span>'+r[1]+'</span></div>';});
-  if(!(d.tipo==='venta'&&!c.gramos))h+='<div class="kv"><span><b>Total gramos</b></span><b>'+fG(c.gramos)+' g</b></div>';
+  if(!((d.tipo==='venta'||d.tipo==='compra')&&!c.gramos))h+='<div class="kv"><span><b>Total gramos</b></span><b>'+fG(c.gramos)+' g</b></div>';
   if(d.tipo!=='pasamano'){
     h+='<hr><div class="kv tot"><span>TOTAL</span><span>'+fM(c.total)+'</span></div>';
     const ps=pagosDe(d);
@@ -183,7 +186,7 @@ const S={gmodo:'total',invSel:null,invF:'stock',pagado:'no',abFor:null,abSig:'',
 const gLabel=()=>S.gmodo==='pieza'?'Gramos c/u *':'Gramos *';
 const newLine=prev=>({codigo:'',detalle:'',clase:'Producto',oro:prev?prev.oro:'',cant:'',gramos:'',precio:'',precioG:'',total:''});
 const vacia=l=>!String(l.codigo).trim()&&!String(l.detalle).trim()&&!num(l.gramos)&&!money(l.precio)&&!money(l.precioG)&&!money(l.total);
-const gramosReq=l=>!(S.tipo==='venta'&&isServ(l));
+const gramosReq=l=>!((S.tipo==='venta'&&isServ(l))||(S.tipo==='compra'&&l.clase==='Joya'));
 const gramosFalta=l=>gramosReq(l)&&!(num(l.gramos)>0);
 const primeraSinGramos=()=>{for(let i=0;i<S.lines.length;i++){if(gramosFalta(S.lines[i]))return i;}return -1;};
 const priceLabel=()=>S.modo==='gramo'?'Precio por g':'Precio unidad';
@@ -255,10 +258,10 @@ function lineRow(l,i){
   };
   inp('codigo','c-codigo',S.tipo==='venta'?'Código *':'Código',{list:'dlCodigos'},true);
   inp('detalle','c-detalle','Producto',{placeholder:'Anillo, cadena, dije…'});
-  const sc=el('select');CLASES.forEach(c=>sc.append(el('option',{text:c})));sc.value=l.clase||'Producto';
+  const sc=el('select');CLASES.forEach(c=>sc.append(el('option',{value:c,text:CLASE_TXT[c]||c})));sc.value=l.clase||'Producto';
   const so=el('select');[['','Elegir'],['Nacional','Nacional'],['Italiano','Italiano']].forEach(o=>so.append(el('option',{value:o[0],text:o[1]})));so.value=l.oro||'';
   const syncOro=()=>{so.disabled=false;};
-  sc.addEventListener('change',()=>{l.clase=sc.value;syncOro();onChange();});
+  sc.addEventListener('change',()=>{l.clase=sc.value;syncOro();svcSync();onChange();});
   so.addEventListener('change',()=>{l.oro=so.value;onChange();});
   row.append(el('label',{class:'cell c-clase'},[el('span',{class:'lab',text:'Clase'}),sc]));
   row.append(el('label',{class:'cell c-oro'},[el('span',{class:'lab',text:'Oro'}),so]));
@@ -271,16 +274,16 @@ function lineRow(l,i){
   els.total.addEventListener('change',updateTotals);
   Object.keys(els).forEach(k=>els[k].addEventListener('change',()=>{const t=!vacia(l)||String(l.cant).trim()!=='';els.gramos.classList.toggle('bad',t&&gramosFalta(l));}));
   function svcSync(){
-    const s=S.tipo==='venta'&&isServ(l);
+    const joya=S.tipo==='compra'&&l.clase==='Joya',sv=S.tipo==='venta'&&isServ(l),s=sv||joya;
     if(s&&!row.classList.contains('svc')){l.cant='';l.gramos='';l.precio='';l.precioG='';l.oro='';els.cant.value='';els.gramos.value='';els.precio.value='';els.precioG.value='';so.value='';}
     row.classList.toggle('svc',s);if(s)els.gramos.classList.remove('bad');
-    if(s)els.detalle.setAttribute('list','dlServ');else els.detalle.removeAttribute('list');
-    els.detalle.placeholder=s?'¿Qué servicio es?':'Anillo, cadena, dije…';
-    els.total.placeholder=s?'Valor':'Se calcula';
+    if(sv)els.detalle.setAttribute('list','dlServ');else els.detalle.removeAttribute('list');
+    els.detalle.placeholder=sv?'¿Qué servicio es?':joya?'¿Qué joya es? (anillo, cadena, dije…)':'Anillo, cadena, dije…';
+    els.total.placeholder=sv?'Valor':joya?'Valor pagado':'Se calcula';
   }
   svcSync();
   row._els=els;
-  row._sync=()=>{els.detalle.value=l.detalle||'';els.precio.value=l.precio||'';els.precioG.value=l.precioG||'';so.value=l.oro||'';sc.value=l.clase||'Producto';syncOro();};
+  row._sync=()=>{els.detalle.value=l.detalle||'';els.precio.value=l.precio||'';els.precioG.value=l.precioG||'';so.value=l.oro||'';sc.value=l.clase||'Producto';syncOro();svcSync();};
   row.append(el('button',{type:'button',class:'xbtn','aria-label':'Quitar línea '+(i+1),title:'Quitar línea',text:'×',onclick:()=>{S.lines.splice(i,1);if(!S.lines.length)S.lines.push(newLine());buildLines();refreshPreview();}}));
   return row;
 }
@@ -479,7 +482,7 @@ function marcar(idx,field){
 function validar(d){
   $$('#lines .bad').forEach(e=>e.classList.remove('bad'));$('#tVend').classList.remove('bad');
   const ls=[];d.lineas.forEach((l,i)=>{if(!vacia(l)||String(l.cant).trim()!=='')ls.push({l:l,i:i});});
-  if(!ls.length){marcar(0,d.tipo==='venta'?'codigo':'detalle');return d.tipo==='venta'?'Agrega al menos una línea con código y gramos.':'Agrega al menos una línea con producto y gramos.';}
+  if(!ls.length){const jx=d.tipo==='compra'?d.lineas.findIndex(l=>l.clase==='Joya'):-1;if(jx>=0){marcar(jx,'detalle');return 'Línea '+(jx+1)+': escribe qué joya es.';}marcar(0,d.tipo==='venta'?'codigo':'detalle');return d.tipo==='venta'?'Agrega al menos una línea con código y gramos.':'Agrega al menos una línea con producto y gramos.';}
   if(d.tipo==='pasamano'&&!d.tercero.nombre)return 'Escribe la joyería del pasamano.';
   let hayServ=false;
   for(let k=0;k<ls.length;k++){
@@ -488,6 +491,11 @@ function validar(d){
       hayServ=true;
       if(!String(l.detalle).trim()){marcar(ix,'detalle');return 'Línea '+n+': escribe qué servicio es.';}
       if(!(money(l.total)>0)){marcar(ix,'total');return 'Línea '+n+': escribe el valor del servicio.';}
+      continue;
+    }
+    if(d.tipo==='compra'&&cl==='Joya'){
+      if(!String(l.detalle).trim()){marcar(ix,'detalle');return 'Línea '+n+': escribe qué joya es.';}
+      if(!(money(l.total)>0)){marcar(ix,'total');return 'Línea '+n+': escribe cuánto pagaste por la joya.';}
       continue;
     }
     if(d.tipo==='venta'){if(!String(l.codigo).trim()){marcar(ix,'codigo');return 'Línea '+n+': el código es obligatorio.';}}
@@ -852,23 +860,96 @@ async function guardarSaldos(){
   try{await S.db.doc('config/main').set(Object.assign({},S.cfg,{saldos:arr}));msg('cMsg','Saldo inicial guardado.','ok');}
   catch(e){msg('cMsg','No se pudo guardar el saldo inicial. Intenta de nuevo.','err');}
 }
+/* Invertido en joyas: pesos que anota la dueña, con fecha. Vive en config/main.joyas = [{f:'AAAA-MM-DD',v:pesos}]; el de fecha más reciente es el vigente. */
+function joyasList(){const a=S.cfg&&S.cfg.joyas;return (Array.isArray(a)?a:[]).filter(x=>x&&/^\d{4}-\d{2}-\d{2}$/.test(String(x.f))&&isFinite(Number(x.v))).map(x=>({f:String(x.f),v:Math.round(Number(x.v)),t:x.t?String(x.t):''})).sort((p,q)=>p.f.localeCompare(q.f));}
+function joyasAct(){const l=joyasList();return l.length?l[l.length-1]:null;}
+/* Compras de joyas "solo dinero" hechas después de la última anotación: se suman solas al invertido. */
+function joyasCompras(a){
+  let tot=0,n=0;
+  S.docs.forEach(d=>{
+    if(d.anulada||d.tipo!=='compra')return;
+    if(a&&!(d.fecha>a.f||(d.fecha===a.f&&a.t&&String(d.createdAt||'')>a.t)))return;
+    (d.lineas||[]).forEach(l=>{if(l.clase==='Joya'){tot+=Number(l.total)||0;n++;}});
+  });
+  return {v:Math.round(tot),n:n};
+}
+function ensureJoyas(){
+  if($('#jyBox'))return;
+  const ref=$('#cSaldosNote');if(!ref)return;
+  const box=document.createElement('div');box.id='jyBox';
+  box.innerHTML='<h2 style="margin-top:20px">Invertido en joyas</h2>'+
+    '<p class="note" style="margin-top:0">Escribe en pesos cuánto dinero tienes puesto en joyas (lo que te costaron, no el precio de venta). Las joyas que registres en Compra con la clase «Joya (solo dinero)» se suman solas a lo último que anotaste. Las ventas no lo restan: cuando cambie, vuelve a anotar el valor real y queda guardado con su fecha.</p>'+
+    '<div class="kpis" id="jyKpis"></div>'+
+    '<div class="fields" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr));align-items:end;margin-top:10px">'+
+    '<label class="fld"><span>Invertido en joyas ($)</span><input id="jyValor" inputmode="decimal" autocomplete="off" placeholder="0"></label>'+
+    '<label class="fld"><span>Fecha</span><input id="jyFecha" type="date" style="text-align:left"></label>'+
+    '<div class="actions"><button type="button" class="btn pri" id="btnJyGuardar" style="--tc:var(--accent)">Guardar</button></div></div>'+
+    '<p class="msg" id="jyMsg" role="status"></p>'+
+    '<div class="tblwrap"><table class="tbl" id="jyHist"></table></div>';
+  ref.insertAdjacentElement('afterend',box);
+  $('#btnJyGuardar').addEventListener('click',guardarJoyas);
+  $('#jyValor').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();guardarJoyas();}});
+  $('#jyValor').addEventListener('input',()=>{S.jyDirty=true;});
+}
+function renderJoyas(){
+  ensureJoyas();if(!$('#jyBox'))return;
+  const l=joyasList(),a=l.length?l[l.length-1]:null,hoy=nowP().fecha;
+  let cash=0;try{saldoRows().forEach(x=>{cash+=x.deb;});}catch(e){}cash=r2(cash);
+  const jc=joyasCompras(a),inv=(a?a.v:0)+jc.v,hay=!!a||jc.n>0;
+  const sub=a?'Anotado el '+esc(showDate(a.f))+(jc.n?' ('+fM(a.v)+') + '+fM(jc.v)+' en '+jc.n+' joya'+(jc.n===1?'':'s')+' comprada'+(jc.n===1?'':'s')+' después':''):(jc.n?'Suma de '+jc.n+' joya'+(jc.n===1?'':'s')+' comprada'+(jc.n===1?'':'s')+' (solo dinero)':'Escríbelo abajo');
+  $('#jyKpis').innerHTML=
+    '<div class="kpi"><small>Invertido en joyas</small><b>'+(hay?fM(inv):'Sin anotar')+'</b><small>'+sub+'</small></div>'+
+    '<div class="kpi"><small>Efectivo y cuentas</small><b>'+fM(cash)+'</b><small>Lo que debes tener hoy</small></div>'+
+    '<div class="kpi"><small>Total (dinero + joyas)</small><b>'+fM(r2(cash+inv))+'</b><small>No incluye pasamanos por cobrar ni por pagar</small></div>';
+  const vi=$('#jyValor'),fi=$('#jyFecha');
+  if(!S.jyDirty&&document.activeElement!==vi)vi.value=hay?nf0.format(inv):'';
+  if(!fi.value)fi.value=hoy;
+  let h='<thead><tr><th>Fecha</th><th class="num">Invertido en joyas</th><th class="num">Cambio</th><th></th></tr></thead><tbody>';
+  if(!l.length)h+='<tr><td colspan="4" class="empty">Todavía no has anotado nada.</td></tr>';
+  for(let i=l.length-1;i>=Math.max(0,l.length-12);i--){
+    const x=l[i],d=i>0?x.v-l[i-1].v:null;
+    h+='<tr><td>'+esc(showDate(x.f))+'</td><td class="num"><b>'+fM(x.v)+'</b></td><td class="num">'+(d===null||d===0?'—':(d>0?'+':'−')+fM(Math.abs(d)).replace('-',''))+'</td><td class="num"><button type="button" class="btn sm" data-jq="'+esc(x.f)+'">Quitar</button></td></tr>';
+  }
+  const tb=$('#jyHist');tb.innerHTML=h+'</tbody>';
+  tb.querySelectorAll('button[data-jq]').forEach(b=>b.addEventListener('click',()=>quitarJoyas(b)));
+}
+async function guardarJoyas(){
+  const hoy=nowP().fecha,raw=$('#jyValor').value.trim(),f=$('#jyFecha').value||hoy;
+  if(!S.db){msg('jyMsg','No hay conexión con el almacenamiento.','err');return;}
+  if(raw===''){msg('jyMsg','Escribe cuánto tienes invertido en joyas (si no tienes nada, 0).','err');return;}
+  const v=Math.round(money(raw));
+  if(!isFinite(v)||v<0){msg('jyMsg','Escribe un valor en pesos, sin negativos.','err');return;}
+  if(f>hoy){msg('jyMsg','La fecha no puede ser posterior a hoy.','err');return;}
+  const l=joyasList().filter(x=>x.f!==f);l.push({f:f,v:v,t:new Date().toISOString()});l.sort((p,q)=>p.f.localeCompare(q.f));
+  const btn=$('#btnJyGuardar');btn.disabled=true;
+  try{const cfg=Object.assign({},S.cfg,{joyas:l});await S.db.doc('config/main').set(cfg);S.cfg=cfg;S.jyDirty=false;msg('jyMsg','Guardado: '+fM(v)+' en joyas al '+showDate(f)+'.','ok');renderJoyas();}
+  catch(e){msg('jyMsg','No se pudo guardar. Intenta de nuevo.','err');}
+  finally{btn.disabled=false;}
+}
+async function quitarJoyas(btn){
+  if(!S.db)return;
+  if(btn.dataset.sure!=='1'){btn.dataset.sure='1';btn.textContent='¿Quitar? Confirma';setTimeout(()=>{if(btn.isConnected){btn.dataset.sure='';btn.textContent='Quitar';}},4000);return;}
+  const l=joyasList().filter(x=>x.f!==btn.dataset.jq);
+  try{const cfg=Object.assign({},S.cfg,{joyas:l});await S.db.doc('config/main').set(cfg);S.cfg=cfg;S.jyDirty=false;msg('jyMsg','Registro quitado.','ok');renderJoyas();}
+  catch(e){msg('jyMsg','No se pudo quitar. Intenta de nuevo.','err');}
+}
 function pasPend(){
   const ls=Array.from(S.docs.values()).filter(d=>d.tipo==='pasamano'&&!d.anulada&&pendPas(d)>0.004).sort((a,b)=>(a.fecha+(a.hora||'')).localeCompare(b.fecha+(b.hora||'')));
   const cob=ls.filter(d=>d.sentido!=='recibo'),pag=ls.filter(d=>d.sentido==='recibo'),sum=a=>r2(a.reduce((t,d)=>t+pendPas(d),0));
   return {ls:ls,cob:cob,pag:pag,tc:sum(cob),tp:sum(pag)};
 }
 function agg(ds){
-  const z=()=>({nac:0,ita:0,g:0,cop:0});
-  const A={ven:z(),com:z(),mat:z(),cha:z(),pe:z(),pr:z(),anul:0,n:0,days:{},cash:new Map(),entra:0,sale:0,entraEf:0,saleEf:0};
+  const z=()=>({nac:0,ita:0,g:0,cop:0,cn:0,ci:0});
+  const A={ven:z(),com:z(),mat:z(),cha:z(),joy:z(),joyN:0,pe:z(),pr:z(),anul:0,n:0,days:{},cash:new Map(),entra:0,sale:0,entraEf:0,saleEf:0};
   ds.forEach(d=>{
     if(d.anulada){A.anul++;return;}A.n++;
     const day=A.days[d.fecha]||(A.days[d.fecha]={vN:0,vI:0,cN:0,cI:0,mat:0,matN:0,matI:0,cha:0,chaN:0,chaI:0,ven:0,com:0});
     (d.lineas||[]).forEach(l=>{
       const g=Number(l.gramos)||0,tot=Number(l.total)||0,cl=d.tipo==='compra'?(l.clase||'Producto'):'Producto';
       let b=null;
-      if(d.tipo==='venta')b=A.ven;else if(d.tipo==='compra')b=cl==='Material'?A.mat:cl==='Chatarra'?A.cha:A.com;else b=d.sentido==='recibo'?A.pr:A.pe;
-      b.g+=g;b.cop+=tot;
-      if(l.oro==='Nacional')b.nac+=g;else if(l.oro==='Italiano')b.ita+=g;
+      if(d.tipo==='venta')b=A.ven;else if(d.tipo==='compra')b=cl==='Joya'?A.joy:cl==='Material'?A.mat:cl==='Chatarra'?A.cha:A.com;else b=d.sentido==='recibo'?A.pr:A.pe;
+      b.g+=g;b.cop+=tot;if(d.tipo==='compra'&&cl==='Joya')A.joyN++;
+      if(l.oro==='Nacional'){b.nac+=g;b.cn+=tot;}else if(l.oro==='Italiano'){b.ita+=g;b.ci+=tot;}
       if(d.tipo==='venta'){if(l.oro==='Nacional')day.vN+=g;else if(l.oro==='Italiano')day.vI+=g;day.ven+=tot;}
       if(d.tipo==='compra'){
         if(cl==='Material')day.mat+=g;else if(cl==='Chatarra')day.cha+=g;
@@ -1193,9 +1274,11 @@ function renderConta(){
     '<div class="kpi"><small>Vendido</small><b>'+fG(A.ven.g)+' g</b><small>'+fM(A.ven.cop)+'</small></div>'+
     '<div class="kpi"><small>Comprado (productos)</small><b>'+fG(A.com.g+A.pr.g)+' g</b><small>'+fM(A.com.cop+A.pr.cop)+' · con pasamanos recibidos</small></div>'+
     '<div class="kpi"><small>Material comprado</small><b>'+fG(A.mat.g)+' g</b><small>'+fM(A.mat.cop)+'</small></div>'+
-    '<div class="kpi"><small>Chatarra comprada</small><b>'+fG(A.cha.g)+' g</b><small>'+fM(A.cha.cop)+'</small></div>';
+    '<div class="kpi"><small>Chatarra comprada</small><b>'+fG(A.cha.g)+' g</b><small>'+fM(A.cha.cop)+'</small></div>'+
+    '<div class="kpi"><small>Joyas compradas (solo dinero)</small><b>'+fM(A.joy.cop)+'</b><small>'+A.joyN+' joya'+(A.joyN===1?'':'s')+' · no entran a tus gramos</small></div>';
   renderCierre();
   renderSaldos();
+  try{renderJoyas();}catch(e){}
   renderStock();
   renderVend(ds);
   const cr=Array.from(A.cash.values()).sort((a,b)=>(b.ef-a.ef)||(b.entra-a.entra)||a.k.localeCompare(b.k));
@@ -1241,6 +1324,25 @@ function renderConta(){
     R('<b>Gran total comprado</b> (productos + pasamano + material + chatarra)',{nac:tc.nac+A.mat.nac+A.cha.nac,ita:tc.ita+A.mat.ita+A.cha.ita,g:tc.g+A.mat.g+A.cha.g,cop:tc.cop+A.mat.cop+A.cha.cop})+
     R('Pasamano entregado (aparte)',A.pe)+R('Devuelto por joyerías (pasamano entregado)',DV)+'</tbody>';
   $('#cNote').textContent=A.n+' facturas'+(A.anul?' ('+A.anul+' anuladas no cuentan)':'')+'. Un pasamano recibido cuenta como compra: sus gramos (nacional / italiano) y su valor suman al total comprado y a la tabla por día. El pasamano entregado se muestra aparte y no cuenta como venta. En material y chatarra, los gramos sin oro elegido suman en el total pero no en nacional ni italiano.';
+  try{ // la tabla de promedio nunca debe impedir que se pinte el resto de Contabilidad (p. ej. con un index.html viejo sin sus elementos)
+    if(!$('#cProm')){
+      const kp=$('#kpisStock');
+      if(kp){
+        const h2=document.createElement('h2'); h2.style.marginTop='20px'; h2.textContent='Precio promedio por gramo (del período)';
+        const w=document.createElement('div'); w.className='tblwrap'; const t=document.createElement('table'); t.className='tbl'; t.id='cProm'; w.appendChild(t);
+        const n=document.createElement('p'); n.className='note'; n.id='cPromNote';
+        kp.after(h2,w,n);
+      }
+    }
+    const pct=v=>(v*100).toFixed(2).replace('.',',')+' %';
+    const sec=(tit,b)=>{
+      const gT=b.nac+b.ita,cT=b.cn+b.ci;
+      const f=(lab,g,c,bold)=>{const r='<tr><td>'+lab+'</td><td class="num">'+fG(g)+' g</td><td class="num">'+(g>0.004?fM(c/g)+' / g':'—')+'</td><td class="num">'+fM(c)+'</td><td class="num">'+(cT>0.004?pct(c/cT):'—')+'</td></tr>';return bold?r.replace(/<td/g,'<td style="font-weight:700"'):r;};
+      return '<tr><td colspan="5" style="font-weight:700;padding-top:10px">'+tit+'</td></tr>'+f('Oro Nacional',b.nac,b.cn)+f('Oro Italiano',b.ita,b.ci)+f('Total general',gT,cT,true);
+    };
+    if($('#cProm'))$('#cProm').innerHTML='<thead><tr><th>Tipo de oro</th><th class="num">Gramos totales</th><th class="num">Precio promedio final</th><th class="num">Dinero correspondiente</th><th class="num">% del total</th></tr></thead><tbody>'+sec('Vendido',A.ven)+sec('Comprado (productos con precio)',A.com)+'</tbody>';
+    if($('#cPromNote'))$('#cPromNote').textContent='Precio promedio = dinero ÷ gramos de esas mismas líneas, por tipo de oro. Sigue el período que elegiste arriba (para un solo día, elige Hoy o Rango). Ventas del período: '+fM(A.ven.cop)+' en total; la tabla solo suma lo que tiene oro nacional o italiano, sin servicios ni piezas sin tipo de oro. Los pasamanos, el material y la chatarra no entran en Comprado.';
+  }catch(e){}
   const days=Object.keys(A.days).sort().reverse();
   const sp=(t,n,i)=>fG(t)+((n||i)?'<span class="sub">Nac. '+fG(n)+' · Ita. '+fG(i)+'</span>':'');
   let h='<thead><tr><th>Fecha</th><th class="num">Vendido nac.</th><th class="num">Vendido ita.</th><th class="num">Comprado nac.</th><th class="num">Comprado ita.</th><th class="num">Material</th><th class="num">Chatarra</th><th class="num">Ventas</th><th class="num">Compras</th></tr></thead><tbody>';
@@ -1435,7 +1537,7 @@ async function guardarCfg(){
   const v=id=>$('#'+id).value.trim(),n=id=>{const x=parseInt(v(id),10);return x>0?x:0;};
   const gr={nac:r2(num(v('cfGNac'))),ita:r2(num(v('cfGIta'))),mat:r2(num(v('cfGMat'))),cha:r2(num(v('cfGCha')))};
   if(Object.keys(gr).some(k=>gr[k]<0)){msg('cfMsg','Los gramos iniciales no pueden ser negativos.','err');return;}
-  const cfg={nombre:v('cfNombre'),nit:v('cfNit'),dir:v('cfDir'),ciudad:v('cfCiudad'),tel:v('cfTel'),pie:v('cfPie'),top:v('cfTop'),formas:lines($('#cfFormas').value),cuentas:lines($('#cfCuentas').value),vendedores:lines($('#cfVend').value),servicios:lines($('#cfServ').value),gramos:gr,ancho:n('cfAncho')||72,start:{venta:n('cfStartV')||1,compra:n('cfStartC')||1,pasamano:n('cfStartP')||1},saldos:Array.isArray(S.cfg&&S.cfg.saldos)?S.cfg.saldos:[]};
+  const cfg={nombre:v('cfNombre'),nit:v('cfNit'),dir:v('cfDir'),ciudad:v('cfCiudad'),tel:v('cfTel'),pie:v('cfPie'),top:v('cfTop'),formas:lines($('#cfFormas').value),cuentas:lines($('#cfCuentas').value),vendedores:lines($('#cfVend').value),servicios:lines($('#cfServ').value),gramos:gr,ancho:n('cfAncho')||72,start:{venta:n('cfStartV')||1,compra:n('cfStartC')||1,pasamano:n('cfStartP')||1},saldos:Array.isArray(S.cfg&&S.cfg.saldos)?S.cfg.saldos:[],joyas:Array.isArray(S.cfg&&S.cfg.joyas)?S.cfg.joyas:[]};
   try{await S.db.doc('config/main').set(cfg);S.cfg=cfg;S.cfgDirty=false;msg('cfMsg','Configuración guardada.','ok');fillVend();fillDatalists();renderNext();refreshPreview();banner('');checkBanner();}
   catch(e){msg('cfMsg','No se pudo guardar. Intenta de nuevo.','err');}
 }
@@ -1460,7 +1562,8 @@ function bind(){
   ['pValor','pMedio','pPlazo'].forEach(id=>{$('#'+id).addEventListener('input',onChange);$('#'+id).addEventListener('change',onChange);});
   $('#btnAbono').addEventListener('click',addAbono);
   $('#btnDev').addEventListener('click',addDev);$('#btnDevTodo').addEventListener('click',devTodo);
-  $('#btnAbSaldo').addEventListener('click',()=>{const d=S.sel&&S.docs.get(S.sel);if(d)$('#abValor').value=String(pendPas(d)||'');});
+  // "Abonar el saldo completo": pone el saldo pendiente y registra el abono de una vez (con la fecha y la forma de pago que estén elegidas).
+  $('#btnAbSaldo').addEventListener('click',()=>{const d=S.sel&&S.docs.get(S.sel);if(!d)return;$('#abValor').value=String(pendPas(d)||'');addAbono();});
   $('#abForma').addEventListener('change',abCuentaVis);
   $$('#gmodoSeg button').forEach(b=>b.addEventListener('click',()=>{S.gmodo=b.dataset.g;$$('#gmodoSeg button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));msg('lnMsg','');buildLines();refreshPreview();}));
   $$('#modoSeg button').forEach(b=>b.addEventListener('click',()=>{S.modo=b.dataset.modo;S.lines.forEach(l=>{l.precio='';l.precioG='';l.total='';});$$('#modoSeg button').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));buildLines();refreshPreview();}));
