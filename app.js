@@ -873,6 +873,22 @@ function joyasCompras(a){
   });
   return {v:Math.round(tot),n:n};
 }
+function joyasTotal(){const a=joyasAct(),jc=joyasCompras(a);return {a:a,jc:jc,inv:(a?a.v:0)+jc.v,hay:!!a||jc.n>0};}
+/* Campo "Invertido en joyas" dentro de Configuración, debajo de los gramos iniciales (se crea aquí para que funcione aunque index.html sea el anterior). */
+function ensureCfJoyas(){
+  if($('#cfJoyas'))return;
+  const g=$('#cfGCha'),f=g&&g.closest('.fields');if(!f)return;
+  const nx=f.nextElementSibling,ref=nx&&nx.tagName==='P'?nx:f;
+  const box=document.createElement('div');box.id='cfJoyasBox';
+  box.innerHTML='<div class="fields" style="grid-template-columns:repeat(auto-fit,minmax(150px,1fr));margin-top:12px"><label class="fld"><span>Invertido en joyas ($)</span><input id="cfJoyas" inputmode="decimal" autocomplete="off" placeholder="0"></label></div>'+
+    '<p class="note" style="margin:6px 0 0">Lo que tienes puesto hoy en joyas, en pesos y a costo (lo que te costaron), sin contar gramos. Se guarda con la fecha de hoy al pulsar Guardar configuración. Desde ahí, las joyas que compres con la clase «Joya (solo dinero)» se suman solas. También lo ves y lo cambias en Contabilidad, en «Invertido en joyas».</p>';
+  ref.insertAdjacentElement('afterend',box);
+  $('#cfJoyas').addEventListener('input',()=>{S.cfJoyasTouched=true;S.cfgDirty=true;});
+}
+function refreshCfJoyas(){
+  ensureCfJoyas();const e=$('#cfJoyas');if(!e||S.cfJoyasTouched||document.activeElement===e)return;
+  const t=joyasTotal();e.value=t.hay?nf0.format(t.inv):'';
+}
 function ensureJoyas(){
   if($('#jyBox'))return;
   const ref=$('#cSaldosNote');if(!ref)return;
@@ -922,7 +938,7 @@ async function guardarJoyas(){
   if(f>hoy){msg('jyMsg','La fecha no puede ser posterior a hoy.','err');return;}
   const l=joyasList().filter(x=>x.f!==f);l.push({f:f,v:v,t:new Date().toISOString()});l.sort((p,q)=>p.f.localeCompare(q.f));
   const btn=$('#btnJyGuardar');btn.disabled=true;
-  try{const cfg=Object.assign({},S.cfg,{joyas:l});await S.db.doc('config/main').set(cfg);S.cfg=cfg;S.jyDirty=false;msg('jyMsg','Guardado: '+fM(v)+' en joyas al '+showDate(f)+'.','ok');renderJoyas();}
+  try{const cfg=Object.assign({},S.cfg,{joyas:l});await S.db.doc('config/main').set(cfg);S.cfg=cfg;S.jyDirty=false;S.cfJoyasTouched=false;refreshCfJoyas();msg('jyMsg','Guardado: '+fM(v)+' en joyas al '+showDate(f)+'.','ok');renderJoyas();}
   catch(e){msg('jyMsg','No se pudo guardar. Intenta de nuevo.','err');}
   finally{btn.disabled=false;}
 }
@@ -930,7 +946,7 @@ async function quitarJoyas(btn){
   if(!S.db)return;
   if(btn.dataset.sure!=='1'){btn.dataset.sure='1';btn.textContent='¿Quitar? Confirma';setTimeout(()=>{if(btn.isConnected){btn.dataset.sure='';btn.textContent='Quitar';}},4000);return;}
   const l=joyasList().filter(x=>x.f!==btn.dataset.jq);
-  try{const cfg=Object.assign({},S.cfg,{joyas:l});await S.db.doc('config/main').set(cfg);S.cfg=cfg;S.jyDirty=false;msg('jyMsg','Registro quitado.','ok');renderJoyas();}
+  try{const cfg=Object.assign({},S.cfg,{joyas:l});await S.db.doc('config/main').set(cfg);S.cfg=cfg;S.jyDirty=false;S.cfJoyasTouched=false;refreshCfJoyas();msg('jyMsg','Registro quitado.','ok');renderJoyas();}
   catch(e){msg('jyMsg','No se pudo quitar. Intenta de nuevo.','err');}
 }
 function pasPend(){
@@ -1424,6 +1440,7 @@ async function csvInv(){
 
 /* ---------- Configuración ---------- */
 function fillConfig(){
+  try{refreshCfJoyas();}catch(e){}
   if(S.cfgDirty)return;
   const c=S.cfg||{},st=c.start||{};
   const set=(id,v)=>{const e=$('#'+id);if(document.activeElement!==e)e.value=v==null?'':v;};
@@ -1537,8 +1554,14 @@ async function guardarCfg(){
   const v=id=>$('#'+id).value.trim(),n=id=>{const x=parseInt(v(id),10);return x>0?x:0;};
   const gr={nac:r2(num(v('cfGNac'))),ita:r2(num(v('cfGIta'))),mat:r2(num(v('cfGMat'))),cha:r2(num(v('cfGCha')))};
   if(Object.keys(gr).some(k=>gr[k]<0)){msg('cfMsg','Los gramos iniciales no pueden ser negativos.','err');return;}
-  const cfg={nombre:v('cfNombre'),nit:v('cfNit'),dir:v('cfDir'),ciudad:v('cfCiudad'),tel:v('cfTel'),pie:v('cfPie'),top:v('cfTop'),formas:lines($('#cfFormas').value),cuentas:lines($('#cfCuentas').value),vendedores:lines($('#cfVend').value),servicios:lines($('#cfServ').value),gramos:gr,ancho:n('cfAncho')||72,start:{venta:n('cfStartV')||1,compra:n('cfStartC')||1,pasamano:n('cfStartP')||1},saldos:Array.isArray(S.cfg&&S.cfg.saldos)?S.cfg.saldos:[],joyas:Array.isArray(S.cfg&&S.cfg.joyas)?S.cfg.joyas:[]};
-  try{await S.db.doc('config/main').set(cfg);S.cfg=cfg;S.cfgDirty=false;msg('cfMsg','Configuración guardada.','ok');fillVend();fillDatalists();renderNext();refreshPreview();banner('');checkBanner();}
+  let jl=joyasList();const jv=$('#cfJoyas');
+  if(jv&&S.cfJoyasTouched&&jv.value.trim()!==''){
+    const nv=Math.round(money(jv.value));
+    if(!isFinite(nv)||nv<0){msg('cfMsg','Lo invertido en joyas no puede ser negativo.','err');return;}
+    const hoyJ=nowP().fecha;jl=jl.filter(x=>x.f!==hoyJ);jl.push({f:hoyJ,v:nv,t:new Date().toISOString()});jl.sort((p,q)=>p.f.localeCompare(q.f));
+  }
+  const cfg={nombre:v('cfNombre'),nit:v('cfNit'),dir:v('cfDir'),ciudad:v('cfCiudad'),tel:v('cfTel'),pie:v('cfPie'),top:v('cfTop'),formas:lines($('#cfFormas').value),cuentas:lines($('#cfCuentas').value),vendedores:lines($('#cfVend').value),servicios:lines($('#cfServ').value),gramos:gr,ancho:n('cfAncho')||72,start:{venta:n('cfStartV')||1,compra:n('cfStartC')||1,pasamano:n('cfStartP')||1},saldos:Array.isArray(S.cfg&&S.cfg.saldos)?S.cfg.saldos:[],joyas:jl};
+  try{await S.db.doc('config/main').set(cfg);S.cfg=cfg;S.cfgDirty=false;S.cfJoyasTouched=false;refreshCfJoyas();msg('cfMsg','Configuración guardada.','ok');fillVend();fillDatalists();renderNext();refreshPreview();banner('');checkBanner();}
   catch(e){msg('cfMsg','No se pudo guardar. Intenta de nuevo.','err');}
 }
 function checkBanner(){if(!S.db)return;banner(S.loaded&&!(S.cfg&&S.cfg.nombre)?'Falta el nombre de tu joyería para el ticket. Escríbelo en Configuración.':'');}
@@ -1546,7 +1569,7 @@ function tkStyle(){let s=document.getElementById('tkStyle');if(!s){s=document.cr
 
 /* ---------- Vistas ---------- */
 function lastVend(){let b=null;S.docs.forEach(d=>{if(d.vendedor&&(!b||String(d.createdAt)>String(b.createdAt)))b=d;});return b?b.vendedor:'';}
-function renderAll(){tkStyle();S.pagoEd.refresh();S.hEd.refresh();fillVend();if(!S.vendTouched&&!$('#tVend').value){const v=lastVend();if(v)$('#tVend').value=v;}renderNext();fillDatalists();if(S.view==='hist')renderHist();if(S.view==='conta')renderConta();if(S.view==='inv')renderInv();if(S.view==='serv')renderServ();refreshPreview();checkBanner();lockUi();}
+function renderAll(){try{refreshCfJoyas();}catch(e){}tkStyle();S.pagoEd.refresh();S.hEd.refresh();fillVend();if(!S.vendTouched&&!$('#tVend').value){const v=lastVend();if(v)$('#tVend').value=v;}renderNext();fillDatalists();if(S.view==='hist')renderHist();if(S.view==='conta')renderConta();if(S.view==='inv')renderInv();if(S.view==='serv')renderServ();refreshPreview();checkBanner();lockUi();}
 function setView(v){
   S.view=v;$$('.view').forEach(s=>s.classList.toggle('on',s.id==='v-'+v));
   $$('.tabs button').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.view===v)));
@@ -1590,6 +1613,7 @@ function bind(){
   $$('#iFiltro button').forEach(b=>b.addEventListener('click',()=>{S.invF=b.dataset.f;renderInv();}));
   $('#svPer').addEventListener('change',renderServ);$('#svServ').addEventListener('change',renderServ);$('#svVend').addEventListener('change',renderServ);$('#btnCsvS').addEventListener('click',csvServ);
   $('#iBuscar').addEventListener('input',renderInv);$('#btnCsvI').addEventListener('click',csvInv);$('#iClear').addEventListener('click',()=>{S.invSel=null;renderInv();});
+  ensureCfJoyas();
   $$('#v-conf input,#v-conf textarea').forEach(i=>i.addEventListener('input',()=>{S.cfgDirty=true;}));
   $('#btnCfg').addEventListener('click',guardarCfg);
   $('#btnRespD').addEventListener('click',respaldoDescargar);

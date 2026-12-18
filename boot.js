@@ -312,7 +312,7 @@ function arrancar(conn, nombreHoja) {
     await D.borrarCache(); location.reload();
   });
   window.__cx = D;
-  const s = document.createElement('script'); s.src = 'app.js?v=a049b311'; document.body.append(s);
+  const s = document.createElement('script'); s.src = 'app.js?v=df273867'; document.body.append(s);
   D.iniciar();
 }
 
